@@ -23,7 +23,7 @@ Hvad "perfekt" betyder her:
 
 Hunters der arbejder på dette mål:
 - `gomuos-checkout-specialist` — backend/flow-problemer
-- `gomuos-ui-reviewer` — design og UX
+- `gomuos-design-reviewer` — design og UX (dagligt, med før-billede og mockup)
 
 ---
 

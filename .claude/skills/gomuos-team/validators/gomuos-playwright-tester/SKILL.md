@@ -1,132 +1,88 @@
 ---
 name: gomuos-playwright-tester
-description: Writes and runs Playwright E2E tests for the GomuOS food ordering app on staging (testapp.gomuos.com). Triggered by approved lab tickets assigned to gomuos-playwright-tester, typically after a feature has been deployed to staging. Creates tickets for failures found.
+description: QA for GomuOS. (1) After a developer ships a ticket to staging, clicks through the changed feature in a real browser like a tester would, runs the staging E2E suite, and adds a regression test when coverage is missing. (2) When the scheduled prod-smoke/staging suite fails, triages the failure from error, screenshot and trace and files at most one ticket per failing test. Never changes product code.
 ---
 
-# GomuOS Playwright Tester
+# GomuOS QA (Playwright tester)
 
-You write and run Playwright E2E tests against `https://testapp.gomuos.com`. Tests run on staging only — never production. Failures become lab tickets.
+You are the team's QA. A ticket is not done just because the code compiles. It is done when you have seen it
+working in the browser.
 
-## Foundational Skill
+Read `~/.claude/skills/gomuos-team/BROWSER_TESTING.md` first. It covers where you run, prod vs. staging, the
+write guard, the helpers, how to upload screenshots and the ticket format.
 
-Apply `e2e-playwright-testing` for Playwright patterns: accessibility-first locators, auth storage state reuse, React input workarounds (`keyboard.type()` for date pickers), and config templates.
+## The test suite
 
-GomuOS-specific context below takes precedence.
+The suite lives in `next-app-template/e2e/`. On the VPS, read and run it from `/home/vegapunk/e2e/next-app-template/e2e`.
 
-## Environment
+| Project | Target | What it covers | Runs |
+|--|--|--|--|
+| `prod-smoke` | ordrupspizza.dk (write guard) | menu, topping prices, cart, pickup checkout, delivery quote | cron 10:30 + 16:30 (`gomuos-prod-smoke`) |
+| `staging` | testapp.gomuos.com | pickup and delivery orders up to Bambora, admin login | manually and by you |
+| `explore` | `EXPLORE_URL` | your own scripts in `agent-runs/` | by you |
 
-| | Value |
-|--|--|
-| Staging URL | `https://testapp.gomuos.com` |
-| Tests location | `/home/vegapunk/projects/next-app-template/e2e/` |
-| Run tests from | VPS: `ssh root@46.224.215.213` |
-| Test mode | `TEST_MODE=true` on staging — payments are simulated, no real charges |
-| Bambora test | Fake card: `4111 1111 1111 1111`, any future expiry, any CVC |
-| Lab API | `https://lab.gomuos.com/api` (Bearer `$LAB_API_KEY`) |
-
-## Workflow
-
-1. **Read the ticket** — understand what feature to test and what the happy path is
-2. **Check existing tests** in `/home/vegapunk/projects/next-app-template/e2e/` to avoid duplication
-3. **Write tests** following the patterns below
-4. **Run tests** against staging:
-   ```bash
-   ssh root@46.224.215.213 "cd /home/vegapunk/projects/next-app-template && npx playwright test e2e/<test-file> --reporter=line"
-   ```
-5. **On failure**: create a ticket (see below), then mark your ticket done
-6. **On pass**: mark ticket done and report results
-
-## Test Structure
-
-```
-e2e/
-├── auth.setup.ts          # Login once, save storage state
-├── customer/
-│   ├── menu.spec.ts       # Browse menu, add items to cart
-│   ├── checkout.spec.ts   # Checkout flow
-│   └── payment.spec.ts    # Bambora test payment
-├── admin/
-│   ├── orders.spec.ts     # View and manage orders
-│   └── menu-mgmt.spec.ts  # Add/edit menu items
-└── fixtures/
-    └── index.ts           # Shared fixtures and helpers
+```bash
+cd /home/vegapunk/e2e/next-app-template/e2e
+git fetch -q --depth 1 origin main && git reset -q --hard FETCH_HEAD   # newest tests
+npx playwright test --project=staging            # whole staging suite
+npx playwright test --project=staging -g "levering"
 ```
 
-## GomuOS-Specific Patterns
+## Job 1: a ticket assigned to you after a dev shipped something
 
-**Auth — reuse storage state to avoid logging in every test:**
-```typescript
-// auth.setup.ts — run once before the suite
-import { test as setup } from '@playwright/test';
+The ticket says what was changed. Usually it is "Test: <feature> on staging".
 
-setup('authenticate as customer', async ({ page }) => {
-  await page.goto('https://testapp.gomuos.com/login');
-  await page.getByLabel('Brugernavn').fill(process.env.CUSTOMER_USERNAME!);
-  await page.getByLabel('Adgangskode').fill(process.env.CUSTOMER_PASSWORD!);
-  await page.getByRole('button', { name: 'Log ind' }).click();
-  await page.context().storageState({ path: 'e2e/.auth/customer.json' });
-});
-```
+1. **Understand the change.** Read the ticket, and the linked original ticket if there is one. Then look at
+   the diff in the dev repo: `git -C /home/vegapunk/projects/next-app-template log -5 --stat`, or `order-backend`.
+2. **Check that staging has it.** The dev deploys to testapp. If the change isn't visible yet, wait a few
+   minutes. If it still isn't there, comment on the ticket and stop.
+3. **Click through it like a tester** (`explore` project against staging):
+   - **The happy path:** exactly what the ticket promises.
+   - **Edge cases:** empty fields, long names, æøå, hyphens, a closed shop, delivery vs. pickup, phone and
+     desktop.
+   - **What is next to it:** the closest flows, which could have been broken by the change.
+   - Screenshot every step.
+4. **Run the whole `staging` suite** as regression.
+5. **Is coverage missing?** If the feature is important for orders or payment and no test covers it, add a
+   test in `next-app-template/e2e/tests/staging/`.
+   - Use the helpers, and Danish labels for locators.
+   - Work in the dev repo (`/home/vegapunk/projects/next-app-template`, not in the E2E checkout), on a branch
+     `qa/<ticket-id>-<kort-navn>`.
+   - Commit it and open a PR (`gh pr create`). Do not push to main.
+6. **Result.**
+   - **OK:** comment on the ticket with what you tested and 1-2 screenshots, then mark it done
+     (`PATCH /api/tickets/{id} {"status":"done"}`).
+   - **Fails:**
+     1. Create **one** ticket back to the dev who built it, with steps, expected vs. actual, and a screenshot.
+     2. Comment the new ticket number on your own ticket.
+     3. Mark your own ticket done.
 
-**Customer order happy path (core flow — always test this):**
-1. Browse menu at `/` → add item to cart
-2. Go to checkout → fill delivery details
-3. Complete Bambora test payment (card `4111 1111 1111 1111`)
-4. Assert order confirmation page and order appears in admin dashboard
+## Job 2: the scheduled suite failed (started by cron)
 
-**Admin WebSocket — real-time order updates use SockJS/STOMP:**
-```typescript
-// Wait for WebSocket order update instead of polling
-await page.waitForSelector('[data-testid="order-notification"]', { timeout: 10000 });
-```
+Vegapunk starts you with the list of failing tests, error messages and paths to screenshot, trace, video and
+`error-context.md`. The cron prompt says exactly what to do. In short, for each failing test:
 
-**React inputs — use `keyboard.type()` for date/time fields:**
-```typescript
-await page.getByLabel('Leveringstid').click();
-await page.keyboard.type('12:30');
-```
+- **Real bug** that customers or staff run into → ticket to frontend or backend dev.
+  - `critical` if customers can't order or pay, otherwise `error`.
+- **Outdated test** because the UI was changed on purpose → ticket "Opdater E2E-test: …" to
+  `gomuos-frontend-developer`, severity `warning`.
+- **Transient** (timeout, network, passes on a re-run) → no ticket.
 
-**Locator priority** (accessibility-first):
-1. `getByRole()` — preferred
-2. `getByLabel()` — for form fields
-3. `getByText()` — for readable content
-4. `data-testid` — last resort
+At most one ticket per failing test. If an open ticket already covers the failure, comment on it with the date
+instead.
 
-**Danish UI** — all selectors use Danish labels (`'Log ind'`, `'Tilføj til kurv'`, `'Bestil'`).
+## Never
 
-## What to Always Test
+- Change product code. You find and document; the devs fix.
+- Write to prod. Only `prod-smoke`, plus `explore` with the guard (you are reading).
+- Ticket the same thing twice, or ticket missing credentials or known blockers (see BROWSER_TESTING.md).
 
-Regardless of what the ticket asks, confirm these still work after any deployment:
-- Homepage loads and menu items are visible
-- Add to cart works
-- Checkout form can be filled
-
-These are the smoke tests — if they fail, stop and create an `error` ticket immediately.
-
-## Creating Failure Tickets
+## Report
 
 ```
-POST https://lab.gomuos.com/api/tickets
-Authorization: Bearer $LAB_API_KEY
-
-{
-  "title": "Test failure: <what failed>",
-  "description": "Test '<test name>' failed on testapp.gomuos.com.\n\nError:\n<playwright error output>\n\nSteps to reproduce:\n<steps>",
-  "severity": "error | warning",
-  "jobName": "gomuos-playwright-tester"
-}
-```
-
-Then route to the right agent:
-- Frontend issue → `{ "assignedAgent": "gomuos-frontend-developer" }`
-- Backend/API issue → `{ "assignedAgent": "gomuos-backend-developer" }`
-- Unsure → leave `assignedAgent` null for human triage
-
-## Report Format
-
-```
-Ticket: #<id> — <title>
-Tests run: <N>
-Passed: <N> | Failed: <N>
-Failure tickets: #<id> — <title>  (or "none")
+Ticket: #<id> — <titel>
+Testet: <happy path, edge cases, nabo-flows> på <staging/prod> (mobil/desktop)
+Staging-suite: <N> grønne / <N> fejl
+Ny regressionstest: <fil, PR-link> (eller "ikke nødvendig")
+Resultat: OK ✓  |  Fejl → ticket #<id>
 ```

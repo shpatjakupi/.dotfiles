@@ -11,8 +11,9 @@ A team of specialized Claude Code agents that autonomously audit, implement, and
 
 ```
 gomuos-team/
-├── hunters/       ← proactive auditors, run on cron, find issues and create tickets
-│   ├── gomuos-ui-reviewer
+├── BROWSER_TESTING.md  ← shared handbook: where/how to run Playwright, prod write guard, tickets
+├── hunters/       ← run on cron: browser testers + designer, create tickets for what really fails
+│   ├── gomuos-design-reviewer
 │   ├── gomuos-admin-specialist
 │   ├── gomuos-checkout-specialist
 │   ├── gomuos-menu-specialist
@@ -33,16 +34,29 @@ gomuos-team/
 ## What Each Group Does
 
 ### Hunters (run on cron)
-Proactively read their domain code and create tickets for bugs, improvements, and UX issues they find. **They are not triggered by git commits** — they audit the existing codebase on a schedule. Each hunter knows its domain deeply and applies that knowledge to spot real issues.
+Since 2026-11 the hunters work like a real QA/design team. They **use the site in a real browser**
+(Playwright, see `BROWSER_TESTING.md`) and don't hunt for problems by reading code. Each specialist works
+through a test charter for its domain: read-only on prod, full flows on staging. It creates a ticket only
+for something it saw fail, and attaches a screenshot. The designer proposes 1-3 improvements a day, each
+with a before-screenshot and a rendered mockup. The cron prompt (`runHunterAudit`) points each one at its
+skill file, because on the VPS the skills are only nested under `gomuos-team/`.
 
-| Hunter | Domain |
-|--------|--------|
-| `gomuos-ui-reviewer` | UI/UX quality across all customer-facing flows |
-| `gomuos-admin-specialist` | Admin panel: shop config, work hours, employees, accounts |
-| `gomuos-checkout-specialist` | Checkout flow, Bambora payment, promo codes |
-| `gomuos-menu-specialist` | Food, beverages, fillings, sauces, combos, recommendations |
-| `gomuos-orders-specialist` | Order lifecycle, WebSocket updates, order history |
-| `gomuos-wolt-specialist` | Wolt delivery webhooks and API client |
+| Hunter | Domain | What it does on cron |
+|--------|--------|-------------------|
+| `gomuos-design-reviewer` | Look and UX of the customer site | Screenshots prod (mobile + desktop), 1-3 proposals with mockup |
+| `gomuos-admin-specialist` | Admin panel | Prod: admin locked without login · Staging: shop config, hours, employees |
+| `gomuos-checkout-specialist` | Checkout, Bambora, promo codes | Prod: cart maths, form, delivery, totals · Staging: order to Bambora |
+| `gomuos-menu-specialist` | Menu and catalog | Prod: every item, image, price, options, recommendations vs. API |
+| `gomuos-orders-specialist` | Order lifecycle, WebSocket | Staging: order → admin live → accept/complete/reject → customer status |
+| `gomuos-wolt-specialist` | Wolt delivery | Prod: delivery quotes · Staging: fake Wolt callbacks through the whole flow |
+
+The specialists also keep their old role (Mode 2): when the manager routes a domain ticket to them,
+they split it into [BE]/[FE] sub-tickets.
+
+### E2E suite (Vegapunk cron, no agent while it's green)
+`next-app-template/e2e/`: the projects `prod-smoke` (read-only, write guard), `staging` and `explore`
+(the agents' own scripts). `gomuos-prod-smoke` runs at 09:30 and 15:30 UTC. When something fails it starts
+QA (`gomuos-playwright-tester`), which files at most one ticket per failing test.
 
 ### Devs (triggered by approved tickets)
 Implement changes. Do NOT write code until a ticket is approved by the human.
@@ -54,23 +68,25 @@ Implement changes. Do NOT write code until a ticket is approved by the human.
 Run after a developer deploys to staging.
 
 - `gomuos-code-reviewer` — security, API contracts, conventions
-- `gomuos-playwright-tester` — E2E tests on `testapp.gomuos.com`
+- `gomuos-playwright-tester` (QA): clicks the changed feature through on staging and runs the staging suite,
+  adding a regression test (as a PR) when coverage is missing. It also triages prod-smoke failures.
 
 ### Manager
-Orchestrates the team: routes unassigned tickets to the right agent, reads `GOALS.md` for current priorities, and creates tickets for uncaptured work.
+Routes unassigned tickets to the right agent. **Never creates new tickets** (only splits an existing FE+BE ticket in two).
 
 ## How Tickets Originate
 
-Tickets come from three sources:
+Tickets come from two sources:
 
-**1. Hunters (primary source)**
-A hunter reads its domain code, finds an issue, and creates a ticket:
+**1. Hunters and the E2E suite (primary source)**
+A hunter clicks through its domain in the browser, sees something fail, and creates a ticket with a screenshot:
 ```
-gomuos-checkout-specialist reads checkout components
-  → finds: "Betal-knappen mangler loading state"
-  → POST /api/tickets { assignedAgent: "gomuos-frontend-developer" }
+gomuos-checkout-specialist clicks checkout on prod (write guard)
+  → sees: the name "Hans-Peter" is rejected
+  → uploads screenshot → POST /api/tickets { assignedAgent: "gomuos-frontend-developer" }
   → human approves → dev implements
 ```
+When prod-smoke fails, QA does the same for each failing test.
 
 **2. Validators (follow-up tickets)**
 After a dev implements and deploys to staging, they create tickets for validators:
@@ -81,8 +97,7 @@ gomuos-frontend-developer deploys fix
 ```
 If a validator finds a problem, it creates a new ticket back to the dev.
 
-**3. Manager (gaps)**
-The manager creates tickets for work that hunters haven't captured — spotted via git activity or GOALS.md priorities.
+The manager does **not** create tickets — it only routes (changed 2026-10).
 
 ## Full Pipeline
 
@@ -170,13 +185,20 @@ async function runAgent() {
 ```
 
 Current cron jobs (UTC): `health-monitor` (every 15 min), `ticket-dispatcher` (every 3 min),
-`gomuos-manager` (every 2h), and the hunters daily — admin 01:00, wolt 03:00, ui-reviewer 06:00,
-checkout 21:00, orders 23:00 — plus menu weekly (Mon 19:00). Hunters also do one startup run
-after each vegapunk restart. Default model is `claude-opus-5-5` (`DEFAULT_MODEL` in `cron.ts`),
+`gomuos-manager` (every 2h), and the hunters daily — admin 01:00, wolt 03:00, design-reviewer 06:00,
+checkout 21:00, orders 23:00 — plus menu weekly (Mon 19:00). Hunter runs time out after 25 min. Hunters also do one startup run
+after each vegapunk restart.
+
+`gomuos-prod-smoke` runs at 09:30 and 15:30 UTC (`30 9,15 * * *`, no startup run). It runs the read-only
+Playwright suite in `next-app-template/e2e` from its own checkout at `/home/vegapunk/e2e/next-app-template`.
+A green run uses no Claude. Failing tests start the QA role (`gomuos-playwright-tester`), which files at most
+one ticket per failing test, with a screenshot (or comments on an open ticket). The QA cost is billed to the
+`gomuos-prod-smoke` job. Default model is `claude-opus-5-5` (`DEFAULT_MODEL` in `cron.ts`),
 overridable per agent in the Lab.
 
 ### Hunter ticket rules (enforced in the cron prompt, `runHunterAudit`)
-These override the individual hunter skills and GOALS.md:
+These override the individual hunter skills and GOALS.md. The design reviewer has its own variant: design problems
+that cost orders or trust, each with a before-screenshot and a mockup, and never re-proposing something rejected.
 - Max `HUNTER_MAX_TICKETS` (3) tickets per run.
 - Only issues that are critical/serious, or have a real effect for customers on the ordering site
   or for staff in the admin panel. No cosmetic tweaks, refactors or speculative polish.

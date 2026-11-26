@@ -71,24 +71,14 @@ For **design decisions** (layout, colors, typography, animations), apply the `fr
 
 ## After Implementation
 
-Create two follow-up tickets:
+Create a QA follow-up ticket. QA clicks your change through on staging, phone and desktop. The design
+reviewer looks at prod every day by itself, so it needs no ticket.
 
-**UI review ticket:**
-```json
-{
-  "title": "Review UI: <feature name>",
-  "description": "Feature '<name>' deployed to testapp.gomuos.com. Review for UX/accessibility/design issues.",
-  "severity": "info",
-  "jobName": "gomuos-frontend-developer",
-  "assignedAgent": "gomuos-ui-reviewer"
-}
-```
-
-**E2E test ticket:**
+**QA ticket:**
 ```json
 {
   "title": "Test: <feature name> on staging",
-  "description": "Feature '<name>' deployed to testapp.gomuos.com. Write and run Playwright tests for the happy path and edge cases.",
+  "description": "Feature '<name>' deployed to testapp.gomuos.com (ticket #<id>). What changed: <1-3 lines>. What to click through: <pages/flows>. Edge cases I know of: <list>.",
   "severity": "info",
   "jobName": "gomuos-frontend-developer",
   "assignedAgent": "gomuos-playwright-tester"
@@ -101,5 +91,5 @@ Create two follow-up tickets:
 Ticket: #<id> — <title>
 Files changed: <list>
 Staging: https://testapp.gomuos.com/<path> — verified ✓
-Follow-up tickets: #<id> (ui-reviewer), #<id> (playwright-tester)
+Follow-up ticket: #<id> (QA / playwright-tester)
 ```
