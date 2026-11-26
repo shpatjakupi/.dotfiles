@@ -189,7 +189,8 @@ Current cron jobs (UTC): `health-monitor` (every 15 min), `ticket-dispatcher` (e
 checkout 21:00, orders 23:00 — plus menu weekly (Mon 19:00). Hunter runs time out after 25 min. Hunters also do one startup run
 after each vegapunk restart.
 
-`gomuos-prod-smoke` runs at 09:30 and 15:30 UTC (`30 9,15 * * *`, no startup run). It runs the read-only
+`gomuos-prod-smoke` runs at 09:30 and 15:30 UTC (`30 9,15 * * *`, no startup run), even while the
+`gomuos` workspace is paused (`UNGATED_BY_WORKSPACE` in `cron.ts`; vacation, sleep and cost cap still apply). It runs the read-only
 Playwright suite in `next-app-template/e2e` from its own checkout at `/home/vegapunk/e2e/next-app-template`.
 A green run uses no Claude. Failing tests start the QA role (`gomuos-playwright-tester`), which files at most
 one ticket per failing test, with a screenshot (or comments on an open ticket). The QA cost is billed to the

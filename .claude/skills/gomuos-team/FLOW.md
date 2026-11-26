@@ -5,7 +5,8 @@ i stedet for at læse kode. Prod-smoke kører to gange om dagen, og QA sorterer 
 Hunterne laver maks 3 tickets, manageren sender kun tickets videre, og Opus 5.5 er standardmodel.
 
 > **Status:** workspace `gomuos` er pauset (`pausedUntil = 9999-12-31`). Alle jobs bliver
-> sprunget over, indtil pausen fjernes i Lab'en.
+> sprunget over, indtil pausen fjernes i Lab'en. Undtagelse: `gomuos-prod-smoke` kører trods pausen
+> (`UNGATED_BY_WORKSPACE`), så prod altid bliver overvåget.
 
 **Se som diagram:** åbn preview med `Ctrl+Shift+V` (eller `Ctrl+K V` for side om side).
 Kræver udvidelsen *Markdown Preview Mermaid Support* (`bierner.markdown-mermaid`).
