@@ -28,8 +28,8 @@ Når du starter en session der arbejder med hele flåden:
 4. Skal du røre lab'en (tickets, workspaces, agent-controls, schema): læs også `gomuos-lab` skill.
 5. Bekræft kort hvad du har forstået, og vent på instruktioner.
 
-**Status at kende (se memory for detaljer):** gomuos og kidsapp er pauset permanent
-siden 2026-05-15 — cron kører, men skipper deres jobs. Vegalab (fra 2026-11-10) er aktivt:
+**Status at kende (se memory for detaljer):** gomuos er pauset permanent siden 2026-05-15 —
+cron kører, men skipper dens jobs. Vegalab (fra 2026-11-10) og Bumble (`kidsapp`, fra 2026-11-26) er aktive:
 ticket-dispatcheren er undtaget fra workspace-pause og springer kun tickets i pausede workspaces over.
 
 **Straw Hats og Revolutionaries er lagt ned og slettet (2026-11-10)** — skills, cron-jobs,
@@ -51,7 +51,7 @@ skills, så de kan tilgås uden VS Code. Holdes i sync med workspace-filen
 | Team | Formål | Skill | Workspace | Lab |
 |---|---|---|---|---|
 | **gomuos-team** | Vedligeholder food-platformen (audit + fix) | `gomuos-team/SKILL.md` | `gomuos` (id 1) | `/tickets`, `/hunters`, `/jobs` |
-| **kidsapp-team** | Bumble App: børneapp med brumbassen (web + Capacitor, 2D via OpenAI, 3D i Blender). Unity droppet 2026-10-22 | `kidsapp-team/SKILL.md` | `kidsapp` (id 3), vises som "Bumble" | `/kidsapp`, skills på `/fleet` |
+| **kidsapp-team** | Bumble App: børneapp med brumbassen (web + Capacitor, 2D via OpenAI, 3D i Blender). Unity droppet 2026-10-22 | `kidsapp-team/SKILL.md` | `kidsapp` (id 3), vises som "Bumble". Agent: `bumble-developer` (default for godkendte tickets) | `/kidsapp`, preview på bumble.gomuos.com |
 | **vegalab-team** | Udfører ændringer i Lab'en og Vegapunk, bestilt med ⚡ Udfør i Lab-chatten og godkendt én gang. Agenter: `lab-developer`, `vegapunk-developer`. Dispatcheren deployer | `vegalab-team/SKILL.md` | `vegalab` | `/vegalab`, `/chat` |
 
 ## Cross-cutting infrastruktur
@@ -162,14 +162,14 @@ execution failure, post-flight push-check, og begge throw-catches i dispatcher-l
 
 UI-sider:
 - GomuOS: `/tickets`, `/hunters` (agenter), `/jobs`
-- Bumble: `/kidsapp` (tickets). Ingen agenter; skills redigeres på `/fleet`
+- Bumble: `/kidsapp` (tickets, udføres af `bumble-developer`); skills redigeres på `/fleet`
 - Globalt: `/fleet` (agent-flåden), `/chat` (spar med Claude om skills/tickets/jobs), `/settings`
 
 Login kræver kodeord + TOTP-kode (2FA). Billeder kan vedhæftes tickets (`POST /api/attachments`).
 
 Agent-feedback fra alle teams går igennem `/api/agents/feedback` der opretter en
 ticket assignedAgent til den pågældende teams manager. Kun GomuOS har en manager
-(gomuos-manager); Bumble og Vegalab har ingen.
+(gomuos-manager); Bumble og Vegalab har ingen manager.
 
 ## Hvor bor skill-filerne?
 

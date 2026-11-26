@@ -31,7 +31,7 @@ retired and deleted on 2026-11-10 (DB rows, pages, APIs and the Project model ar
 | Slug | Shown as | Purpose | UI |
 |------|----------|---------|-----|
 | `gomuos` | GomuOS | Maintains the food-ordering platform | `/tickets`, `/hunters`, `/jobs` |
-| `kidsapp` | Bumble | Bumble App (children's app with the bumblebee). No agents; its skills are edited on `/fleet` | `/kidsapp` |
+| `kidsapp` | Bumble | Bumble App (children's app with the bumblebee). Approved tickets run `bumble-developer` (Vegapunk assigns it when no agent is set); skills are edited on `/fleet` | `/kidsapp` |
 | `vegalab` | Vegalab | Changes to the Lab and Vegapunk, ordered from `/chat` (⚡ Udfør) and executed by Vegapunk | `/vegalab` |
 
 The slug `kidsapp` stays so URLs, tickets and the `kidsapp-*` agent prefix keep working.

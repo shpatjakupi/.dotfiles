@@ -1,6 +1,6 @@
 ---
 name: kidsapp-team
-description: Full context for Bumble App (formerly KidsApp) — a web-tech game app for children 1-4 år with a bumblebee mascot, shipped to App Store and Google Play via Capacitor. TypeScript + Three.js/PixiJS, 3D assets made headless in Blender on the VPS by Claude. Sound-only, no language/text. Covers the project, the asset pipeline, the phase plan and the (mostly paused) agent team. Use for anything Bumble App / KidsApp-related.
+description: Full context for Bumble App (formerly KidsApp) — a web-tech game app for children 1-4 år with a bumblebee mascot, shipped to App Store and Google Play via Capacitor. TypeScript + Three.js/PixiJS, 3D assets made headless in Blender on the VPS by Claude. Sound-only, no language/text. Covers the project, the asset pipeline, the phase plan and the bumble-developer agent that builds it from Lab tickets. Use for anything Bumble App / KidsApp-related.
 ---
 
 # Bumble App (workspace `kidsapp`)
@@ -19,6 +19,8 @@ do not build on it.
 | Plan | `PLAN.md` in the app repo — phases, constants, store requirements |
 | Goals | `~/.claude/skills/kidsapp-team/GOALS.md` |
 | Lab | `https://lab.gomuos.com/kidsapp` — workspace slug stays `kidsapp` (id 3) |
+| Preview | **https://bumble.gomuos.com** — the latest `main`, for Shpat's iPhone (infra-gitops `apps/bumble`) |
+| VPS clone | `/home/vegapunk/projects/bumble-app` — where `bumble-developer` works |
 | VPS | Hetzner `46.224.215.213`, user `vegapunk`. Ubuntu 24.04, 8 cores, 15 GB RAM, **no GPU** |
 | Blender | 5.2.3 LTS at `/opt/blender` → `/usr/local/bin/blender` |
 
@@ -60,8 +62,10 @@ sudo -u vegapunk nice -n 15 blender -b -P script.py
 
 ## 2D pipeline (OpenAI API)
 
-- Model: newest GPT Image via the API (not ChatGPT/Codex). Key in
+- Model: GPT Image via the API (not ChatGPT/Codex). Key in
   `/home/vegapunk/.config/bumble/openai.env` (chmod 600, never in git or chat).
+- Transparent background: `gpt-image-1.5` supports it, `gpt-image-2` does **not** (tested 2026-11-13).
+  The newer `gpt-image-2.5-*` / `2.6-*` variants are untested for transparency.
 - Budget: 30 $ prepaid credit with auto-recharge off — the hard cap. Make sure
   `OPENAI_API_KEY` is only loaded by the image script.
 - Request transparent PNGs. Characters come as **parts** (head, body, wings, antennae, legs,
@@ -88,17 +92,23 @@ sudo -u vegapunk nice -n 15 blender -b -P script.py
 Store rules (Apple Kids Category / Google Families Policy) apply from day one: no third-party
 analytics or ads, parental gate in front of purchases and external links.
 
-## Agent team
+## Agent: bumble-developer
 
-The workspace is **paused** (`pausedUntil` 9999-12-31) — the dispatcher ignores its tickets.
-Work happens in interactive sessions; Lab tickets are the tracking board.
+**Everything runs on the VPS, never on Shpat's PC.** Shpat approves a Bumble ticket in the Lab, and Vegapunk's
+ticket-dispatcher runs `bumble-developer` (skill: `kidsapp-team/bumble-developer/SKILL.md`):
 
-**There are no agents.** The manager, developer, reviewer and infra agents went with Unity
-(2026-10-22), and the three idea scouts were removed 2026-11-13. New agents get designed once
-phase 0 has produced a repeatable recipe.
+1. Approved tickets in `kidsapp` without an agent get `bumble-developer` automatically.
+2. Pre-flight: the clone must be clean and not ahead of origin; then `git pull --ff-only`. One ticket at a time
+   per repo (repo lock).
+3. The agent codes, runs `npm test`, `npm run build` and `npm run shot` (headless Chromium screenshots it
+   looks at), pushes to `main` and sets the ticket done. 40 min timeout.
+4. Post-flight: nothing uncommitted or unpushed. If HEAD moved, the dispatcher waits for the GitHub Actions
+   image build, runs `kubectl rollout restart deploy/bumble -n gomuos` and checks https://bumble.gomuos.com.
+5. Choices only Shpat can make (concepts, style, sounds): the agent attaches images to the ticket, comments
+   and sets it to `pending`.
 
-In `vegapunk/src/infra/cron.ts`, `kidsapp-*` agent names still map to the `kidsapp` workspace
-and to `/home/vegapunk/projects/bumble-app` as cwd, ready for future agents.
+Workspace pause: the dispatcher skips tickets in a paused workspace. `kidsapp` is unpaused since 2026-11-26.
+The Unity-era agents (2026-10-22) and the idea scouts (2026-11-13) are gone.
 
 ## Lab API
 
