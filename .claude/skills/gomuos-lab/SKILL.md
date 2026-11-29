@@ -67,7 +67,7 @@ model Ticket     { id, workspaceId, jobId?, title, body, severity, status, assig
 model Comment    { id, ticketId?, author, body, createdAt }                                  // lab_comments
 model Execution  { id, ticketId, status, log?, startedAt, finishedAt? }                      // lab_executions
 model Attachment { id, ticketId? (cascade), filename, mimeType, sizeBytes, data LongBlob, uploadedBy, createdAt } // lab_attachments
-model ChatThread { id, title, createdAt, updatedAt, messages }                               // lab_chat_threads
+model ChatThread { id, title, agent? (dropdown, NULL = automatic, migration 013), createdAt, updatedAt, messages } // lab_chat_threads
 model PushSubscription { id, endpoint @unique, p256dh, auth, types? (comma list, NULL = all), userAgent?,
                    createdAt, lastSentAt? }                                                  // lab_push_subscriptions (migration 012)
 model ChatMessage{ id, threadId (cascade), role user|assistant, content, status pending|done|error, createdAt,
@@ -113,7 +113,7 @@ Every route needs the session or the API key (see Auth).
 | `POST` | `/api/attachments` | Multipart: `file` (PNG/JPEG/WebP/GIF, ≤ 5 MB, type checked by magic bytes — no SVG), `ticketId?`, `uploadedBy?`. Returns `{ id, url, markdown }` — paste `markdown` into a ticket body or comment |
 | `GET` | `/api/attachments/:id` | Serves the image (session or API key) |
 | `GET` / `POST` | `/api/chat/threads` | Session only. POST `{ message }` starts a thread |
-| `GET` / `DELETE` | `/api/chat/threads/:id` | Thread with messages |
+| `GET` / `PATCH` / `DELETE` | `/api/chat/threads/:id` | Thread with messages. PATCH `{ agent: name\|null }` sets the thread's agent. POST `/api/chat/threads` also takes `agent` |
 | `POST` | `/api/chat/threads/:id/messages` | `{ message }` — 409 while a reply is pending |
 | `POST` | `/api/chat/threads/:id/plan` | ⚡ Udfør — Claude writes an execution plan (session only) |
 | `POST` | `/api/chat/plans/:id` | `{ action: approve\|reject }` — approve creates an approved Vegalab ticket |
@@ -153,13 +153,24 @@ Lab's own Claude engine — independent of Vegapunk. `src/lib/chat.ts`:
 - Model from `CLAUDE_MODEL` (Opus 5.5); auth from `CLAUDE_CODE_OAUTH_TOKEN` (shared with Vegapunk
   and pizzacrew-inbox, expires 2027-08-18).
 
-### ⚡ Udfør (execution plans → Vegalab)
+### Agent dropdown
+
+`/chat` has an **Agent** dropdown per thread. The list is `CHAT_AGENTS` in `src/lib/agents.ts` (name,
+workspace, skill path, code repo); names must match Vegapunk's dispatcher (`AGENT_SKILLS` and
+`getCwdForTicket` in vegapunk `src/infra/cron.ts`). With an agent chosen, the chat's system prompt tells
+Claude to read that agent's skill and team overview, and the agent's repo is downloaded to
+`./code/<repo>` as well. "Automatisk" (NULL) is the old behaviour. The chat warns when the agent's
+workspace is paused, because its tickets then wait.
+
+### ⚡ Udfør (execution plans → the agent's workspace)
 
 - `POST /api/chat/threads/:id/plan` adds the user message "⚡ Udfør — …" and a pending assistant
-  turn that runs `runClaudeJson` with `{reply, agent: lab-developer|vegapunk-developer|none, title, plan}`.
+  turn that runs `runClaudeJson` with `{reply, agent, title, plan}`. `agent` is the thread's agent or
+  `none`; on "Automatisk" it is `lab-developer|vegapunk-developer|none`.
   The plan is stored on the message (`planTitle`, `planBody`, `planAgent`, `planStatus`, migration 011).
 - `POST /api/chat/plans/:id {action: approve|reject}` (session only). **Approve is the one approval**:
-  it creates a ticket in workspace `vegalab` with `status: "approved"`, `assignedAgent` = the agent and
+  it creates a ticket in the agent's workspace (`vegalab`, `kidsapp` for bumble-developer, `gomuos`
+  for gomuos-*) with `status: "approved"`, `assignedAgent` = the agent and
   `delegatedBy: "lab-chat"`, stores `ticketId` and supersedes older pending plans in the thread.
 - Vegapunk's dispatcher then runs the agent and deploys. The flow and the agents are described in
   the `vegalab-team` skill.
@@ -224,7 +235,7 @@ src/
 │   └── api/                   (see routes above)
 ├── components/
 │   ├── Sidebar.tsx            groups: GomuOS / Bumble / Vegalab / Globalt + phone top/bottom bar
-│   ├── TicketList.tsx         status tabs + ticket cards/table for a workspace
+│   ├── TicketList.tsx         ticket cards for a workspace: Åbne (default, status filters) / ✅ Udført / Afvist
 │   ├── Sheet.tsx, PushBell.tsx, PushPanel.tsx, InstallPrompt.tsx   (PWA + push UI)
 │   ├── ChatPanel.tsx          thread list + messages + image upload + polling
 │   ├── CommentThread.tsx, MarkdownBody.tsx

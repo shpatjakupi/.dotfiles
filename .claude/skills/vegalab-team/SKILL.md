@@ -13,6 +13,8 @@ Vegalab er workspacet (slug `vegalab`) til ændringer i **Lab'en selv** og i **V
 1. Shpat sparrer med Claude i `/chat`. Chatten har koden til begge repos (`./code/gomuos-lab`, `./code/vegapunk`), dotfiles og et
    øjebliksbillede af Lab'en, men kan ikke ændre noget selv.
 2. Shpat trykker **⚡ Udfør**. Claude skriver en plan (mål, ændringer, database, acceptkriterier, risici) og vælger agent.
+   Vælger Shpat en anden agent i chattens dropdown (bumble-developer eller en GomuOS-agent), havner ticketen
+   i den agents workspace i stedet — så gælder det holds regler, ikke Vegalabs.
 3. **Én godkendelse:** "Godkend og udfør" opretter en ticket i workspace `vegalab` med status `approved` og
    `assignedAgent` = agenten (`delegatedBy: "lab-chat"`). Der er ingen anden godkendelse.
 4. Vegapunks `ticket-dispatcher` (hvert 3. minut) tager ticketen og kører agenten med 40 min timeout.
