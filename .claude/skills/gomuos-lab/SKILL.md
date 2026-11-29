@@ -1,6 +1,6 @@
 ---
 name: gomuos-lab
-description: GomuOS Lab — Shpat's dashboard at lab.gomuos.com (he calls it "vegalab"). Three workspaces (gomuos for the food platform, kidsapp shown as "Bumble", vegalab for changes to the Lab and Vegapunk), 2FA login, image attachments, a built-in Claude chat (/chat) with ⚡ Udfør execution plans, the agent-fleet page (/fleet), Prisma schema, API routes, ticket status flow, UI components, deployment, migrations and gotchas. Use when building or debugging the Lab itself (not when working with agent skills or the order app).
+description: GomuOS Lab — Shpat's dashboard at lab.gomuos.com (he calls it "vegalab"). Three workspaces (gomuos for the food platform, kidsapp shown as "Bumble", vegalab for changes to the Lab and Vegapunk), 2FA login, image attachments, a built-in Claude chat (/chat) with ⚡ Udfør execution plans, the agent-fleet page (/fleet), the mobile layout, PWA and Web Push, Prisma schema, API routes, ticket status flow, UI components, deployment, migrations and gotchas. Use when building or debugging the Lab itself (not when working with agent skills or the order app).
 ---
 
 # GomuOS Lab
@@ -40,7 +40,8 @@ The slug `kidsapp` stays so URLs, tickets and the `kidsapp-*` agent prefix keep 
 
 - **Pages**: `middleware.ts` redirects to `/login` unless the `lab_session` cookie verifies.
 - **`/api/*`**: middleware requires the session cookie OR `Authorization: Bearer $LAB_API_KEY`
-  on every route except `/api/auth/login` and `/api/auth/logout`. (Before 2026-11-10 `/api/*`
+  on every route except `/api/auth/login` and `/api/auth/logout`. Public without login (the PWA
+  needs them before sign-in): `/manifest.webmanifest`, `/sw.js` and `/icons/*`. (Before 2026-11-10 `/api/*`
   was open and ticket PATCH, comments and skill commits had no check.) Routes may add stricter
   checks — the chat routes accept the session only.
 - **Login**: `LAB_PASSWORD` + 6-digit TOTP code (`TOTP_SECRET`, RFC 6238, SHA-1/30 s,
@@ -67,6 +68,8 @@ model Comment    { id, ticketId?, author, body, createdAt }                     
 model Execution  { id, ticketId, status, log?, startedAt, finishedAt? }                      // lab_executions
 model Attachment { id, ticketId? (cascade), filename, mimeType, sizeBytes, data LongBlob, uploadedBy, createdAt } // lab_attachments
 model ChatThread { id, title, createdAt, updatedAt, messages }                               // lab_chat_threads
+model PushSubscription { id, endpoint @unique, p256dh, auth, types? (comma list, NULL = all), userAgent?,
+                   createdAt, lastSentAt? }                                                  // lab_push_subscriptions (migration 012)
 model ChatMessage{ id, threadId (cascade), role user|assistant, content, status pending|done|error, createdAt,
                    planTitle?, planBody?, planAgent?, planStatus? pending|approved|rejected, ticketId? } // lab_chat_messages
 ```
@@ -114,6 +117,8 @@ Every route needs the session or the API key (see Auth).
 | `POST` | `/api/chat/threads/:id/messages` | `{ message }` — 409 while a reply is pending |
 | `POST` | `/api/chat/threads/:id/plan` | ⚡ Udfør — Claude writes an execution plan (session only) |
 | `POST` | `/api/chat/plans/:id` | `{ action: approve\|reject }` — approve creates an approved Vegalab ticket |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/push` | Session only. This device's push subscription and its types (`?endpoint=` on GET) |
+| `POST` | `/api/push/test` | Session only. `{ endpoint }` sends a test notification to that device |
 | `GET` / `POST` | `/api/jobs` | List (`?workspace=`) / upsert. Terminal `lastStatus` appends a `JobRun` |
 | `PATCH` | `/api/jobs/:name` | Controls: `schedule`, `enabled`, `model`, `reasoningEffort`, `notifyOnFailure`, `dailyCostCapUsd`, `pausedUntil`, `runNowRequestedAt` (null only) |
 | `POST` | `/api/jobs/:name/run-now` | Vegapunk's poller fires + clears within 30 s |
@@ -171,6 +176,40 @@ pizzacrew-inbox's Playbook studio. `src/lib/skill-chat.ts`:
   dotfiles and other pending proposals for that file are rejected. Table `lab_skill_chat_messages`
   (migration 010). Routes: `GET/POST /api/skills/chat?path=`, `POST /api/skills/chat/:id {action}` — session only.
 
+## Mobile, PWA and push
+
+The Lab is built mobile-first for Shpat's iPhone (tested at 375 px on iPhone 14 / Pixel 7):
+- `.lab-page` / `.lab-main` (globals.css) are the page shell: bottom padding for the bottom bar plus
+  safe-area insets. Below 768 px inputs are forced to 16 px (no iOS zoom) and buttons get 44 px.
+- `Sidebar.tsx` is the desktop sidebar (`md:flex`) **and** the phone top bar (☰, 🔔), drawer and bottom
+  bar (GomuOS, Bumble, Vegalab, Chat, Mere). New nav items go in `nav`; keep the external "▶️ Spil".
+- Lists are cards on phones and tables on desktop: `TicketList.tsx` (shared by /tickets, /kidsapp,
+  /vegalab), `JobRow` `variant="card"`. `/chat` shows either the thread list or one thread on phones.
+- Modals use `Sheet.tsx` (bottom sheet on phones), portalled to `document.body` — a `backdrop-blur`
+  parent would otherwise trap `position: fixed`.
+
+**PWA**: `src/app/manifest.ts` ("Vegalab", start `/tickets`, standalone), icons in `public/icons/`
+(made by `scripts/make-icons.mjs`), `public/sw.js` (shows pushes, opens `data.url` on click; no caching).
+`InstallPrompt.tsx` shows the "Føj til hjemmeskærm" banner in iOS Safari and a welcome card with push
+settings the first time the installed app opens. iOS only allows push in the installed app.
+
+**Web Push** (`src/lib/webpush.ts`): VAPID + aes128gcm by hand on `node:crypto` — no `web-push`
+package (tested against the RFC 8291 vector in `webpush.test.ts`, run with `npx tsx`). Keys
+`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` are in `gomuos-lab-auth`; without them push is silently off.
+`src/lib/push.ts` fires from the routes Vegapunk already calls, so Vegapunk needs no change:
+
+| Type | Fired by |
+|------|----------|
+| `agent_comment` | `POST /api/tickets/:id/comments` with author ≠ `human` |
+| `ticket_pending` | `POST /api/tickets` with status `pending` |
+| `vegalab` | Vegalab ticket → `done`, or `in_progress → pending` with no agent comment since (= failed) |
+| `job_failed` | `POST /api/jobs` with `lastStatus: error`; the same ticket transitions outside Vegalab |
+| `job_done` | `POST /api/jobs` success, except `ROUTINE_JOBS` (health-monitor, ticket-dispatcher, gomuos-manager); other tickets → `done` |
+
+Events are queued 4 s; a device that would get 4+ at once gets one summary. `notify()` never throws —
+a push failure must not break the API call. Subscriptions answered 404/410 are deleted. A push opens
+the ticket or `/jobs?job=<name>` (focus panel with the last runs). Users pick types under 🔔 or /settings.
+
 ## UI Structure
 
 ```
@@ -184,7 +223,9 @@ src/
 │   ├── settings/              vacation mode, concurrency, restart-vegapunk
 │   └── api/                   (see routes above)
 ├── components/
-│   ├── Sidebar.tsx            groups: GomuOS / Bumble / Globalt
+│   ├── Sidebar.tsx            groups: GomuOS / Bumble / Vegalab / Globalt + phone top/bottom bar
+│   ├── TicketList.tsx         status tabs + ticket cards/table for a workspace
+│   ├── Sheet.tsx, PushBell.tsx, PushPanel.tsx, InstallPrompt.tsx   (PWA + push UI)
 │   ├── ChatPanel.tsx          thread list + messages + image upload + polling
 │   ├── CommentThread.tsx, MarkdownBody.tsx
 │   ├── TeamSkills.tsx         skill cards for a team, or any folder via `folder` (used by /fleet)
@@ -194,6 +235,7 @@ src/
 └── lib/
     ├── session.ts             HMAC session, API key check, password check (edge-safe)
     ├── auth.ts                isAuthenticated() via next/headers + re-exports
+    ├── push.ts, webpush.ts, push-client.ts   (push triggers, Web Push sender, browser side)
     ├── totp.ts, chat.ts, claude.ts, attachments.ts, skills.ts, workspace.ts, prisma.ts
 ```
 
@@ -225,8 +267,9 @@ Resolve workspace IDs via `getWorkspaceIdBySlug()` / `isWorkspaceSlug()` from `s
 - **CI**: every push to `main` → `ghcr.io/shpatjakupi/gomuos-lab:latest`.
 - **Pod**: `imagePullPolicy: Always`, limits 1536Mi / 1 CPU (the chat runs Claude in the pod).
 - **Secrets**: `gomuos-lab-secret` (DATABASE_URL, LAB_PASSWORD, LAB_API_KEY, GITHUB_TOKEN — in
-  infra-gitops) and `gomuos-lab-auth` (SESSION_SECRET, TOTP_SECRET, CLAUDE_CODE_OAUTH_TOKEN —
+  infra-gitops) and `gomuos-lab-auth` (SESSION_SECRET, TOTP_SECRET, CLAUDE_CODE_OAUTH_TOKEN, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY —
   **not in git**, created with kubectl). When the Vegapunk token is renewed, update `gomuos-lab-auth` too.
+  Rotating the VAPID keys invalidates every phone's subscription — push must then be turned on again.
 
 ```bash
 # After CI is green:
