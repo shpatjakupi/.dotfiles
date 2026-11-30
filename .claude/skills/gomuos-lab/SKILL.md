@@ -67,7 +67,8 @@ model Ticket     { id, workspaceId, jobId?, title, body, severity, status, assig
 model Comment    { id, ticketId?, author, body, createdAt }                                  // lab_comments
 model Execution  { id, ticketId, status, log?, startedAt, finishedAt? }                      // lab_executions
 model Attachment { id, ticketId? (cascade), filename, mimeType, sizeBytes, data LongBlob, uploadedBy, createdAt } // lab_attachments
-model ChatThread { id, title, agent? (dropdown, NULL = automatic, migration 013), createdAt, updatedAt, messages } // lab_chat_threads
+model ChatThread { id, title, agent? (dropdown, NULL = automatic, migration 013), ticketId? (chat about a ticket, migration 015),
+                   createdAt, updatedAt, messages }                                          // lab_chat_threads
 model PushSubscription { id, endpoint @unique, p256dh, auth, types? (comma list, NULL = all), userAgent?,
                    createdAt, lastSentAt? }                                                  // lab_push_subscriptions (migration 012)
 model ChatMessage{ id, threadId (cascade), role user|assistant, content, status pending|done|error, createdAt,
@@ -116,7 +117,8 @@ Every route needs the session or the API key (see Auth).
 | `GET` / `PATCH` / `DELETE` | `/api/chat/threads/:id` | Thread with messages. PATCH `{ agent: name\|null }` sets the thread's agent. POST `/api/chat/threads` also takes `agent` |
 | `POST` | `/api/chat/threads/:id/messages` | `{ message }` — 409 while a reply is pending |
 | `POST` | `/api/chat/threads/:id/plan` | ⚡ Udfør — Claude writes an execution plan (session only) |
-| `POST` | `/api/chat/plans/:id` | `{ action: approve\|reject }` — approve creates an approved Vegalab ticket |
+| `POST` / `PATCH` | `/api/chat/plans/:id` | `{ action: approve\|approve_ask\|reject }` — a plan becomes an approved ticket; a comment proposal is posted on the thread's ticket. PATCH `{ planBody }` edits a pending comment proposal |
+| `POST` | `/api/tickets/:id/chat-thread` | Session only. The ticket's chat thread (created on first use) |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/api/push` | Session only. This device's push subscription and its types (`?endpoint=` on GET) |
 | `POST` | `/api/push/test` | Session only. `{ endpoint }` sends a test notification to that device |
 | `GET` / `POST` | `/api/jobs` | List (`?workspace=`) / upsert. Terminal `lastStatus` appends a `JobRun` |
@@ -174,6 +176,20 @@ workspace is paused, because its tickets then wait.
   `delegatedBy: "lab-chat"`, stores `ticketId` and supersedes older pending plans in the thread.
 - Vegapunk's dispatcher then runs the agent and deploys. The flow and the agents are described in
   the `vegalab-team` skill.
+
+### Chat about a ticket (on the ticket page)
+
+The bottom of `/tickets/:id` has two tabs, **💬 Kommentarer** and **🤖 Spar med Claude** (`TicketDiscussion.tsx`).
+The chat tab is `ChatPanel` with `embedded` (no thread list or agent picker) on the ticket's own thread:
+`POST /api/tickets/:id/chat-thread` finds or creates it (`ChatThread.ticketId`, agent = the ticket's agent).
+- `ticketContext()` in `lib/chat.ts` puts the whole ticket at the top of the prompt: body, every comment and
+  every execution with the tail of its log.
+- ⚡ Udfør there writes a **comment proposal**, not a plan: `planAgent = "comment"` (`COMMENT_PLAN`). Shpat
+  can edit it (`PATCH /api/chat/plans/:id { planBody }`) and then `approve` (post as `human`) or
+  `approve_ask` (post + `needs_response`, like "Spørg agent"). No ticket is created.
+- ChatPanel fires the window event `lab:ticket-changed`; `CommentThread` then fetches the new comment.
+- Ticket threads are left out of the `/chat` list and `GET /api/chat/threads`.
+- Approved plans in `/chat` show the live status of their ticket (polled every 10 s).
 
 ## Skill editor (✨ Forbedr med AI)
 
